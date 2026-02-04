@@ -143,6 +143,33 @@ export default function App() {
           red
           <div className="sub">sub should be blue</div>
         </div>
+        <hr />
+        <div
+          className={clsx(
+            "text-green-500",
+            oinkz`
+            @keyframes scroll {
+              from {
+                transform: translateX(100%);
+              }
+              to {
+                transform: translateX(-100%);
+              }
+            }
+        `,
+          )}
+        >
+          <div
+            className="whitespace-nowrap overflow-hidden block border border-red-500"
+            style={{
+              animation: "scroll 10s linear infinite",
+            }}
+          >
+            <span style={{ display: "inline-block", paddingLeft: "100%" }}>
+              Stock A: $100 ↑ | Stock B: $200 ↓ | Stock C: $150 →
+            </span>
+          </div>
+        </div>
       </div>
       <h1 className={title}>Oink Demo</h1>
 
