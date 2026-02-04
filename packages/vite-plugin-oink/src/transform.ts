@@ -1,7 +1,7 @@
 import { parseSync } from 'oxc-parser';
 import MagicString from 'magic-string';
 import { generateClassName } from './utils.js';
-import { transformCSS, parseOink2Styles, type Oink2ClassInfo, type Oink2Result } from './css.js';
+import { transformCSS, parseOink2Styles, type Oink2ClassInfo } from './css.js';
 
 export interface OinkCall {
   className: string;
@@ -98,6 +98,9 @@ export function findAllOinkCalls(
       const callee = node.callee;
       if (!callee || callee.type !== 'Identifier') return;
 
+      // Only process oink() and oink2() calls
+      if (callee.name !== 'oink' && callee.name !== 'oink2') return;
+
       const args = node.arguments;
       if (!args || args.length === 0) return;
 
@@ -125,7 +128,7 @@ export function findAllOinkCalls(
         oinkIndex++;
       } else if (callee.name === 'oink2') {
         const result = parseOink2Styles(css, (originalName) =>
-          generateClassName(filePath, css + originalName, oink2Index, isDev)
+          generateClassName(filePath, css + originalName, oink2Index, isDev, originalName)
         );
 
         oink2Calls.push({
@@ -183,6 +186,9 @@ export function transformCode(
       const callee = node.callee;
       if (!callee || callee.type !== 'Identifier') return;
 
+      // Only process oink() and oink2() calls
+      if (callee.name !== 'oink' && callee.name !== 'oink2') return;
+
       const args = node.arguments;
       if (!args || args.length === 0) return;
 
@@ -216,7 +222,7 @@ export function transformCode(
         oinkIndex++;
       } else if (callee.name === 'oink2') {
         const result = parseOink2Styles(css, (originalName) =>
-          generateClassName(filePath, css + originalName, oink2Index, isDev)
+          generateClassName(filePath, css + originalName, oink2Index, isDev, originalName)
         );
 
         oink2Calls.push({

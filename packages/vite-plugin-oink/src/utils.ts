@@ -13,24 +13,31 @@ export function simpleHash(str: string): string {
 
 /**
  * Generate a class name based on file path and content
+ * @param originalClassName - For oink2(), the original class name (e.g., "container") to include in dev names
  */
 export function generateClassName(
   filePath: string,
   css: string,
   index: number,
-  isDev: boolean
+  isDev: boolean,
+  originalClassName?: string
 ): string {
   const hash = simpleHash(css + filePath + index);
 
   if (isDev) {
-    // Human-readable class name in dev: FileName_hash
-    // Extract filename from path
-    const parts = filePath.split('/');
-    const fileNameWithExt = parts[parts.length - 1];
-    const fileName = fileNameWithExt.replace(/\.[^.]+$/, '');
-    // Remove non-alphanumeric chars and limit length
-    const safeName = fileName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12);
-    return `${safeName}_${hash}`;
+    // Human-readable class name in dev
+    if (originalClassName) {
+      // For oink2(): use original class name + hash (e.g., "red_abc123")
+      const safeName = originalClassName.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+      return `${safeName}_${hash}`;
+    } else {
+      // For oink(): use FileName_hash
+      const parts = filePath.split('/');
+      const fileNameWithExt = parts[parts.length - 1];
+      const fileName = fileNameWithExt.replace(/\.[^.]+$/, '');
+      const safeName = fileName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12);
+      return `${safeName}_${hash}`;
+    }
   }
 
   // Shorter class name in production
