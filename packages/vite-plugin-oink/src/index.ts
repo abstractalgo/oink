@@ -3,6 +3,7 @@ import { shouldTransformFile, isCSSFile } from "./utils.js";
 import {
   transformCode,
   findAllOinkCalls,
+  validateOinkzAccesses,
   type OinkCall,
   type OinkzCall,
 } from "./transform.js";
@@ -68,6 +69,31 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
       // Transform JS/TS/JSX/TSX files
       if (shouldTransformFile(id)) {
         const isDev = config.command === "serve";
+
+        // Validate oinkz property accesses
+        const validationErrors = validateOinkzAccesses(code, id);
+        if (validationErrors.length > 0) {
+          const errorMessages = validationErrors.map((err) => {
+            const available =
+              err.availableClasses.length > 0
+                ? `Available: ${err.availableClasses.join(", ")}`
+                : "No classes defined";
+            return `${id}:${err.line}:${err.column} - Property '${err.property}' does not exist on '${err.variableName}'. ${available}`;
+          });
+
+          // In build mode, throw error to fail the build
+          if (!isDev) {
+            this.error(
+              `[oink] Invalid oinkz property access:\n${errorMessages.join("\n")}`,
+            );
+          } else {
+            // In dev mode, warn but don't break
+            for (const msg of errorMessages) {
+              this.warn(`[oink] ${msg}`);
+            }
+          }
+        }
+
         const result = transformCode(code, id, isDev);
 
         if (

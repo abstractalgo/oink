@@ -1,12 +1,20 @@
 import { parseSync } from "oxc-parser";
 import MagicString from "magic-string";
 import { generateClassName } from "./utils.js";
-import { transformCSS, parseOinkzStyles, type OinkzClassInfo } from "./css.js";
+import { transformCSS, parseOinkzStyles, extractOinkzClassNames, type OinkzClassInfo } from "./css.js";
 
 export interface OinkCall {
   className: string;
   css: string;
   generatedCSS: string;
+}
+
+export interface OinkzValidationError {
+  property: string;
+  variableName: string;
+  availableClasses: string[];
+  line: number;
+  column: number;
 }
 
 export interface OinkzCall {
@@ -263,4 +271,95 @@ function generateObjectLiteral(classes: OinkzClassInfo[]): string {
       `${JSON.stringify(c.originalName)}: ${JSON.stringify(c.generatedName)}`,
   );
   return `{ ${entries.join(", ")} }`;
+}
+
+interface OinkzBinding {
+  variableName: string;
+  classNames: string[];
+}
+
+/**
+ * Get line and column from position in code
+ */
+function getLineAndColumn(
+  code: string,
+  position: number,
+): { line: number; column: number } {
+  const lines = code.slice(0, position).split("\n");
+  return {
+    line: lines.length,
+    column: lines[lines.length - 1].length + 1,
+  };
+}
+
+/**
+ * Validate oinkz property accesses and return errors for invalid accesses
+ */
+export function validateOinkzAccesses(
+  code: string,
+  filePath: string,
+): OinkzValidationError[] {
+  if (!mightContainOink(code)) {
+    return [];
+  }
+
+  const errors: OinkzValidationError[] = [];
+  const bindings: OinkzBinding[] = [];
+
+  try {
+    const result = parseSync(filePath, code);
+    const ast = result.program;
+
+    // First pass: collect all oinkz variable bindings
+    walk(ast, (node) => {
+      if (
+        node.type === "VariableDeclarator" &&
+        node.init?.type === "TaggedTemplateExpression"
+      ) {
+        const tagged = node.init;
+        const tag = tagged.tag;
+
+        if (tag?.type === "Identifier" && tag.name === "oinkz") {
+          const css = extractCssFromTemplateLiteral(tagged.quasi);
+          if (css !== null && node.id?.type === "Identifier") {
+            const classNames = extractOinkzClassNames(css);
+            bindings.push({
+              variableName: node.id.name,
+              classNames,
+            });
+          }
+        }
+      }
+    });
+
+    if (bindings.length === 0) {
+      return [];
+    }
+
+    // Second pass: find property accesses on oinkz variables
+    walk(ast, (node) => {
+      if (node.type === "MemberExpression" && !node.computed) {
+        const obj = node.object;
+        const prop = node.property;
+
+        if (obj?.type === "Identifier" && prop?.type === "Identifier") {
+          const binding = bindings.find((b) => b.variableName === obj.name);
+          if (binding && !binding.classNames.includes(prop.name)) {
+            const { line, column } = getLineAndColumn(code, prop.start);
+            errors.push({
+              property: prop.name,
+              variableName: obj.name,
+              availableClasses: binding.classNames,
+              line,
+              column,
+            });
+          }
+        }
+      }
+    });
+  } catch (e) {
+    // Parse error - skip validation
+  }
+
+  return errors;
 }
