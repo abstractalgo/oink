@@ -1,3 +1,5 @@
+import { parseSync } from 'oxc-parser';
+import MagicString from 'magic-string';
 import { generateClassName } from './utils.js';
 import { transformCSS } from './css.js';
 
@@ -5,53 +7,115 @@ export interface OinkCall {
   className: string;
   css: string;
   generatedCSS: string;
-  start: number;
-  end: number;
 }
 
 /**
- * Find all oink() calls in the source code and extract their CSS content
+ * Quick check to avoid parsing files that don't use oink
+ */
+function mightContainOink(code: string): boolean {
+  return code.includes('oink(');
+}
+
+/**
+ * Extract CSS string from an AST node
+ */
+function extractCssFromNode(node: any): string | null {
+  if (node.type === 'StringLiteral') {
+    return node.value;
+  }
+
+  if (node.type === 'TemplateLiteral') {
+    // Only support template literals without expressions
+    if (node.expressions && node.expressions.length > 0) {
+      return null;
+    }
+    // For oxc-parser, we need to extract from quasis
+    if (node.quasis && node.quasis.length > 0) {
+      return node.quasis.map((q: any) => q.value?.cooked ?? q.value?.raw ?? '').join('');
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Simple recursive AST walker
+ */
+function walk(node: any, callback: (node: any) => void) {
+  if (!node || typeof node !== 'object') return;
+
+  callback(node);
+
+  for (const key in node) {
+    const child = node[key];
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        walk(item, callback);
+      }
+    } else if (child && typeof child === 'object' && child.type) {
+      walk(child, callback);
+    }
+  }
+}
+
+/**
+ * Find all oink() calls in the source code using AST parsing
  */
 export function findOinkCalls(
   code: string,
   filePath: string,
   isDev: boolean
 ): OinkCall[] {
+  // Quick bailout - skip parsing if file doesn't contain oink()
+  if (!mightContainOink(code)) {
+    return [];
+  }
+
   const calls: OinkCall[] = [];
 
-  // Match oink(`...`) or oink('...') or oink("...")
-  // This regex handles template literals and regular strings
-  const oinkPattern = /\boink\s*\(\s*(`[\s\S]*?`|'[^']*'|"[^"]*")\s*\)/g;
+  try {
+    const result = parseSync(filePath, code);
+    const ast = result.program;
 
-  let match;
-  let index = 0;
+    let index = 0;
 
-  while ((match = oinkPattern.exec(code)) !== null) {
-    const fullMatch = match[0];
-    const stringLiteral = match[1];
+    walk(ast, (node) => {
+      if (node.type !== 'CallExpression') return;
 
-    // Extract the CSS content from the string literal
-    let css: string;
-    if (stringLiteral.startsWith('`')) {
-      // Template literal - remove backticks
-      css = stringLiteral.slice(1, -1);
-    } else {
-      // Regular string - remove quotes
-      css = stringLiteral.slice(1, -1);
-    }
+      // Check if this is a call to `oink`
+      const callee = node.callee;
+      if (!callee || callee.type !== 'Identifier' || callee.name !== 'oink') {
+        return;
+      }
 
-    const className = generateClassName(filePath, css, index, isDev);
-    const generatedCSS = transformCSS(css, className);
+      // Get the first argument
+      const args = node.arguments;
+      if (!args || args.length === 0) return;
 
-    calls.push({
-      className,
-      css,
-      generatedCSS,
-      start: match.index,
-      end: match.index + fullMatch.length,
+      const arg = args[0];
+      if (!arg) return;
+
+      const css = extractCssFromNode(arg);
+      if (css === null) {
+        console.warn(
+          `[vite-plugin-oink] Unsupported argument type in oink() call in ${filePath}`
+        );
+        return;
+      }
+
+      const className = generateClassName(filePath, css, index, isDev);
+      const generatedCSS = transformCSS(css, className);
+
+      calls.push({
+        className,
+        css,
+        generatedCSS,
+      });
+
+      index++;
     });
-
-    index++;
+  } catch (e) {
+    console.error(`[vite-plugin-oink] Failed to parse ${filePath}:`, e);
   }
 
   return calls;
@@ -65,21 +129,70 @@ export function transformCode(
   filePath: string,
   isDev: boolean
 ): { code: string; calls: OinkCall[] } | null {
-  const calls = findOinkCalls(code, filePath, isDev);
-
-  if (calls.length === 0) {
+  // Quick bailout - skip parsing if file doesn't contain oink()
+  if (!mightContainOink(code)) {
     return null;
   }
 
-  // Replace oink() calls with class name strings (in reverse order to preserve positions)
-  let transformedCode = code;
-  for (let i = calls.length - 1; i >= 0; i--) {
-    const call = calls[i];
-    transformedCode =
-      transformedCode.slice(0, call.start) +
-      JSON.stringify(call.className) +
-      transformedCode.slice(call.end);
-  }
+  const calls: OinkCall[] = [];
 
-  return { code: transformedCode, calls };
+  try {
+    const result = parseSync(filePath, code);
+    const ast = result.program;
+
+    const s = new MagicString(code);
+    let index = 0;
+    let hasTransforms = false;
+
+    walk(ast, (node) => {
+      if (node.type !== 'CallExpression') return;
+
+      // Check if this is a call to `oink`
+      const callee = node.callee;
+      if (!callee || callee.type !== 'Identifier' || callee.name !== 'oink') {
+        return;
+      }
+
+      // Get the first argument
+      const args = node.arguments;
+      if (!args || args.length === 0) return;
+
+      const arg = args[0];
+      if (!arg) return;
+
+      const css = extractCssFromNode(arg);
+      if (css === null) {
+        console.warn(
+          `[vite-plugin-oink] Unsupported argument type in oink() call in ${filePath}`
+        );
+        return;
+      }
+
+      const className = generateClassName(filePath, css, index, isDev);
+      const generatedCSS = transformCSS(css, className);
+
+      calls.push({
+        className,
+        css,
+        generatedCSS,
+      });
+
+      // Replace the oink() call with the class name string
+      if (node.start !== undefined && node.end !== undefined) {
+        s.overwrite(node.start, node.end, JSON.stringify(className));
+        hasTransforms = true;
+      }
+
+      index++;
+    });
+
+    if (!hasTransforms) {
+      return null;
+    }
+
+    return { code: s.toString(), calls };
+  } catch (e) {
+    console.error(`[vite-plugin-oink] Failed to transform ${filePath}:`, e);
+    return null;
+  }
 }

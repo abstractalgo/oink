@@ -44,3 +44,10 @@ export function shouldTransformFile(id: string): boolean {
   return /\.(js|ts|jsx|tsx)$/.test(id) && !id.includes('node_modules');
 }
 
+/**
+ * Check if a file is a CSS file
+ */
+export function isCSSFile(id: string): boolean {
+  return /\.css$/.test(id) && !id.includes('node_modules');
+}
+

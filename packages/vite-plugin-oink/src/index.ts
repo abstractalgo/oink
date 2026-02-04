@@ -1,9 +1,10 @@
 import type { Plugin, ResolvedConfig } from 'vite';
-import { shouldTransformFile } from './utils.js';
-import { transformCode, type OinkCall } from './transform.js';
+import { shouldTransformFile, isCSSFile } from './utils.js';
+import { transformCode, findOinkCalls, type OinkCall } from './transform.js';
+import { readFileSync } from 'fs';
 
-const VIRTUAL_CSS_ID = 'virtual:oink-styles.css';
-const RESOLVED_VIRTUAL_CSS_ID = '\0virtual:oink-styles.css';
+const OINK_MARKER = '@oink;';
+const VIRTUAL_CSS_SUFFIX = '.oink.css';
 
 export interface OinkPluginOptions {
   // Future options can go here
@@ -12,7 +13,6 @@ export interface OinkPluginOptions {
 export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
   let config: ResolvedConfig;
   const collectedCSS = new Map<string, OinkCall[]>();
-  let cssInjected = false;
 
   return {
     name: 'vite-plugin-oink',
@@ -23,22 +23,26 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
     },
 
     buildStart() {
-      // Reset state for each build
       collectedCSS.clear();
-      cssInjected = false;
     },
 
     resolveId(id) {
-      if (id === VIRTUAL_CSS_ID) {
-        return RESOLVED_VIRTUAL_CSS_ID;
+      // Handle virtual CSS modules (e.g., /path/to/App.tsx.oink.css)
+      if (id.endsWith(VIRTUAL_CSS_SUFFIX)) {
+        return '\0' + id;
       }
       return null;
     },
 
     load(id) {
-      if (id === RESOLVED_VIRTUAL_CSS_ID) {
-        // Return all collected CSS
-        return getAllCollectedCSS();
+      // Load virtual CSS module content
+      if (id.startsWith('\0') && id.endsWith(VIRTUAL_CSS_SUFFIX)) {
+        const originalFile = id.slice(1, -VIRTUAL_CSS_SUFFIX.length);
+        const calls = collectedCSS.get(originalFile);
+        if (calls) {
+          return calls.map(c => c.generatedCSS).join('\n\n');
+        }
+        return '';
       }
       return null;
     },
@@ -49,55 +53,104 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
         const isDev = config.command === 'serve';
         const result = transformCode(code, id, isDev);
 
-        if (result) {
-          // Store the collected CSS for this file
+        if (result && result.calls.length > 0) {
+          // Store CSS for this file
           collectedCSS.set(id, result.calls);
 
-          // Add import for virtual CSS module if this file uses oink
           let transformedCode = result.code;
 
-          // Check if file imports from 'oink' and add virtual CSS import
-          if (code.includes("from 'oink'") || code.includes('from "oink"')) {
-            if (!cssInjected) {
-              // Add the virtual CSS import at the top
-              transformedCode = `import '${VIRTUAL_CSS_ID}';\n${transformedCode}`;
-              cssInjected = true;
-            }
+          if (isDev) {
+            // In dev mode, add import for virtual CSS module - Vite handles CSS injection/HMR
+            const virtualCSSId = `${id}${VIRTUAL_CSS_SUFFIX}`;
+            transformedCode = `import ${JSON.stringify(virtualCSSId)};\n${transformedCode}`;
           }
+          // In production, CSS is injected at the @oink marker via generateBundle
 
           return {
             code: transformedCode,
             map: null,
           };
         }
+
+        if (result) {
+          return {
+            code: result.code,
+            map: null,
+          };
+        }
+      }
+
+      // Transform CSS files with the marker (production only)
+      if (isCSSFile(id) && code.includes(OINK_MARKER)) {
+        if (config.command === 'serve') {
+          // In dev mode, remove the marker - styles come from virtual modules
+          return {
+            code: code.replace(OINK_MARKER, ''),
+            map: null,
+          };
+        }
+        // In production, keep the marker - we'll replace it in generateBundle
       }
 
       return null;
     },
 
-    // Handle HMR
-    handleHotUpdate({ file, server, modules }) {
-      if (shouldTransformFile(file)) {
-        // Invalidate the virtual CSS module so it gets regenerated
-        const virtualMod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_CSS_ID);
-        if (virtualMod) {
-          server.moduleGraph.invalidateModule(virtualMod);
-          return [...modules, virtualMod];
+    // Handle HMR - update CSS before Vite processes the module
+    async handleHotUpdate({ file, server, modules }) {
+      if (!shouldTransformFile(file)) return;
+
+      // Re-read and re-process the file to get updated CSS
+      try {
+        const code = readFileSync(file, 'utf-8');
+        const isDev = true;
+        const calls = findOinkCalls(code, file, isDev);
+
+        if (calls.length > 0) {
+          // Update collected CSS with new content
+          collectedCSS.set(file, calls);
+
+          // Invalidate the virtual CSS module
+          const virtualId = '\0' + file + VIRTUAL_CSS_SUFFIX;
+          const cssMod = server.moduleGraph.getModuleById(virtualId);
+
+          if (cssMod) {
+            server.moduleGraph.invalidateModule(cssMod);
+            // Return both the original modules and the CSS module for HMR
+            return [...modules, cssMod];
+          }
+        }
+      } catch (e) {
+        // File read failed, let normal HMR handle it
+      }
+
+      return modules;
+    },
+
+    // For production builds, inject collected CSS at the marker
+    generateBundle(_options, bundle) {
+      if (config.command !== 'build') return;
+
+      const allCSS = getAllCollectedCSS();
+      if (!allCSS) return;
+
+      // Find CSS assets and replace the @oink marker
+      for (const [_fileName, chunk] of Object.entries(bundle)) {
+        if (chunk.type === 'asset' && typeof chunk.source === 'string') {
+          if (chunk.source.includes('@oink')) {
+            chunk.source = chunk.source.replace(/@oink;?/g, allCSS);
+          }
         }
       }
-      return;
     },
   };
 
   function getAllCollectedCSS(): string {
     const cssBlocks: string[] = [];
-
     for (const [_filePath, calls] of collectedCSS) {
       for (const call of calls) {
         cssBlocks.push(call.generatedCSS);
       }
     }
-
     return cssBlocks.join('\n\n');
   }
 }

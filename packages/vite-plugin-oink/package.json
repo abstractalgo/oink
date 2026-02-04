@@ -15,6 +15,8 @@
     "build": "tsc"
   },
   "dependencies": {
+    "magic-string": "^0.30.21",
+    "oxc-parser": "^0.112.0",
     "postcss": "^8.5.6",
     "postcss-nested": "^7.0.2"
   },
