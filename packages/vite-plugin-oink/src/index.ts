@@ -1,6 +1,6 @@
 import type { Plugin, ResolvedConfig } from 'vite';
 import { shouldTransformFile, isCSSFile } from './utils.js';
-import { transformCode, findOinkCalls, type OinkCall } from './transform.js';
+import { transformCode, findAllOinkCalls, type OinkCall, type Oink2Call } from './transform.js';
 import { readFileSync } from 'fs';
 
 const OINK_MARKER = '@oink;';
@@ -10,9 +10,14 @@ export interface OinkPluginOptions {
   // Future options can go here
 }
 
+interface CollectedCSS {
+  oinkCalls: OinkCall[];
+  oink2Calls: Oink2Call[];
+}
+
 export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
   let config: ResolvedConfig;
-  const collectedCSS = new Map<string, OinkCall[]>();
+  const collectedCSS = new Map<string, CollectedCSS>();
 
   return {
     name: 'vite-plugin-oink',
@@ -38,9 +43,16 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
       // Load virtual CSS module content
       if (id.startsWith('\0') && id.endsWith(VIRTUAL_CSS_SUFFIX)) {
         const originalFile = id.slice(1, -VIRTUAL_CSS_SUFFIX.length);
-        const calls = collectedCSS.get(originalFile);
-        if (calls) {
-          return calls.map(c => c.generatedCSS).join('\n\n');
+        const collected = collectedCSS.get(originalFile);
+        if (collected) {
+          const cssBlocks: string[] = [];
+          for (const call of collected.oinkCalls) {
+            cssBlocks.push(call.generatedCSS);
+          }
+          for (const call of collected.oink2Calls) {
+            cssBlocks.push(call.generatedCSS);
+          }
+          return cssBlocks.join('\n\n');
         }
         return '';
       }
@@ -53,9 +65,12 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
         const isDev = config.command === 'serve';
         const result = transformCode(code, id, isDev);
 
-        if (result && result.calls.length > 0) {
+        if (result && (result.oinkCalls.length > 0 || result.oink2Calls.length > 0)) {
           // Store CSS for this file
-          collectedCSS.set(id, result.calls);
+          collectedCSS.set(id, {
+            oinkCalls: result.oinkCalls,
+            oink2Calls: result.oink2Calls,
+          });
 
           let transformedCode = result.code;
 
@@ -103,11 +118,11 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
       try {
         const code = readFileSync(file, 'utf-8');
         const isDev = true;
-        const calls = findOinkCalls(code, file, isDev);
+        const { oinkCalls, oink2Calls } = findAllOinkCalls(code, file, isDev);
 
-        if (calls.length > 0) {
+        if (oinkCalls.length > 0 || oink2Calls.length > 0) {
           // Update collected CSS with new content
-          collectedCSS.set(file, calls);
+          collectedCSS.set(file, { oinkCalls, oink2Calls });
 
           // Invalidate the virtual CSS module
           const virtualId = '\0' + file + VIRTUAL_CSS_SUFFIX;
@@ -146,8 +161,11 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
 
   function getAllCollectedCSS(): string {
     const cssBlocks: string[] = [];
-    for (const [_filePath, calls] of collectedCSS) {
-      for (const call of calls) {
+    for (const [_filePath, collected] of collectedCSS) {
+      for (const call of collected.oinkCalls) {
+        cssBlocks.push(call.generatedCSS);
+      }
+      for (const call of collected.oink2Calls) {
         cssBlocks.push(call.generatedCSS);
       }
     }

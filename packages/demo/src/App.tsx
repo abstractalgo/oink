@@ -1,4 +1,4 @@
-import { oink } from "oink";
+import { oink, oink2 } from "oink";
 
 const container = oink(`
   max-width: 800px;
@@ -66,6 +66,33 @@ const badge = oink(`
   font-weight: 500;
 `);
 
+// Example using oink2() for CSS-modules-like syntax
+const alertStyles = oink2(`
+  .alert {
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+  }
+
+  .success {
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+  }
+
+  .warning {
+    background: #fff3cd;
+    color: #856404;
+    border: 1px solid #ffeeba;
+  }
+
+  .error {
+    background: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+  }
+`);
+
 export default function App() {
   return (
     <div className={container}>
@@ -96,6 +123,22 @@ export default function App() {
         <span className={badge}>New</span>{" "}
         <span className={badge}>Featured</span>{" "}
         <span className={badge}>Popular</span>
+      </div>
+
+      <div className={card}>
+        <h2 className={cardTitle}>Alerts (using oink2)</h2>
+        <p className={cardText} style={{ marginBottom: "1rem" }}>
+          CSS-modules-like syntax with oink2():
+        </p>
+        <div className={`${alertStyles.alert} ${alertStyles.success}`}>
+          Success! Your changes have been saved.
+        </div>
+        <div className={`${alertStyles.alert} ${alertStyles.warning}`}>
+          Warning: This action cannot be undone.
+        </div>
+        <div className={`${alertStyles.alert} ${alertStyles.error}`}>
+          Error: Something went wrong.
+        </div>
       </div>
     </div>
   );

@@ -5,5 +5,8 @@
   "scripts": {
     "build": "bun run --filter './packages/oink' build && bun run --filter './packages/vite-plugin-oink' build",
     "dev": "bun run --filter './packages/demo' dev"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }

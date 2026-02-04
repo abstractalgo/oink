@@ -1,18 +1,20 @@
 import type { Rule } from 'eslint';
 
+const OINK_FUNCTIONS = ['oink', 'oink2'];
+
 const rule: Rule.RuleModule = {
   meta: {
     type: 'problem',
     docs: {
-      description: 'Disallow dynamic values in oink() calls',
+      description: 'Disallow dynamic values in oink() and oink2() calls',
       recommended: true,
     },
     messages: {
       noDynamicOink:
-        'oink() must be called with a static string literal or template literal without expressions. Dynamic values cannot be resolved at compile time.',
+        '{{fn}}() must be called with a static string literal or template literal without expressions. Dynamic values cannot be resolved at compile time.',
       noExpressions:
-        'Template literals in oink() cannot contain expressions. Use a plain string instead.',
-      noArgument: 'oink() must be called with exactly one string argument.',
+        'Template literals in {{fn}}() cannot contain expressions. Use a plain string instead.',
+      noArgument: '{{fn}}() must be called with exactly one string argument.',
     },
     schema: [],
   },
@@ -20,16 +22,19 @@ const rule: Rule.RuleModule = {
   create(context) {
     return {
       CallExpression(node) {
-        // Check if this is a call to `oink`
-        if (node.callee.type !== 'Identifier' || node.callee.name !== 'oink') {
+        // Check if this is a call to `oink` or `oink2`
+        if (node.callee.type !== 'Identifier' || !OINK_FUNCTIONS.includes(node.callee.name)) {
           return;
         }
+
+        const fn = node.callee.name;
 
         // Must have exactly one argument
         if (node.arguments.length !== 1) {
           context.report({
             node,
             messageId: 'noArgument',
+            data: { fn },
           });
           return;
         }
@@ -41,6 +46,7 @@ const rule: Rule.RuleModule = {
           context.report({
             node: arg,
             messageId: 'noDynamicOink',
+            data: { fn },
           });
           return;
         }
@@ -56,6 +62,7 @@ const rule: Rule.RuleModule = {
             context.report({
               node: arg,
               messageId: 'noExpressions',
+              data: { fn },
             });
           }
           return;
@@ -65,6 +72,7 @@ const rule: Rule.RuleModule = {
         context.report({
           node: arg,
           messageId: 'noDynamicOink',
+          data: { fn },
         });
       },
     };

@@ -46,3 +46,93 @@ export function transformCSS(css: string, className: string): string {
 
   return result.css;
 }
+
+export interface Oink2ClassInfo {
+  originalName: string;
+  generatedName: string;
+  css: string;
+}
+
+/**
+ * Parse oink2() stylesheet and extract class information
+ *
+ * Input:
+ *   .container { max-width: 800px; }
+ *   .title { font-size: 2rem; :hover { color: blue; } }
+ *
+ * Returns class info for each selector with generated names and CSS
+ */
+export function parseOink2Styles(
+  styles: string,
+  generateClassName: (originalName: string) => string
+): Oink2ClassInfo[] {
+  const classes: Oink2ClassInfo[] = [];
+
+  // Parse with postcss to properly handle nested structures
+  const root = postcss.parse(styles);
+
+  root.walkRules((rule) => {
+    // Only process top-level class selectors
+    if (rule.parent?.type !== 'root') return;
+
+    // Extract class name from selector (e.g., ".container" -> "container")
+    const match = rule.selector.match(/^\.([a-zA-Z_][a-zA-Z0-9_-]*)$/);
+    if (!match) return;
+
+    const originalName = match[1];
+    const generatedName = generateClassName(originalName);
+
+    // Clone the rule and change the selector to the generated name
+    const clonedRule = rule.clone();
+    clonedRule.selector = `.${generatedName}`;
+
+    // Preprocess pseudo-selectors within the rule
+    clonedRule.walkRules((nestedRule) => {
+      if (nestedRule.selector.match(/^:[:a-zA-Z-]/)) {
+        nestedRule.selector = `&${nestedRule.selector}`;
+      }
+    });
+
+    // Process with postcss-nested to expand nesting
+    const tempRoot = postcss.root().append(clonedRule);
+    const result = postcss([nested]).process(tempRoot, { from: undefined });
+
+    classes.push({
+      originalName,
+      generatedName,
+      css: result.css,
+    });
+  });
+
+  return classes;
+}
+
+/**
+ * Extract class names from oink2() stylesheet without full transformation
+ * Used for quick extraction during AST traversal
+ */
+export function extractOink2ClassNames(styles: string): string[] {
+  const classNames: string[] = [];
+
+  try {
+    const root = postcss.parse(styles);
+
+    root.walkRules((rule) => {
+      if (rule.parent?.type !== 'root') return;
+
+      const match = rule.selector.match(/^\.([a-zA-Z_][a-zA-Z0-9_-]*)$/);
+      if (match) {
+        classNames.push(match[1]);
+      }
+    });
+  } catch {
+    // Fallback to regex for invalid CSS
+    const classRegex = /\.([a-zA-Z_][a-zA-Z0-9_-]*)\s*\{/g;
+    let match;
+    while ((match = classRegex.exec(styles)) !== null) {
+      classNames.push(match[1]);
+    }
+  }
+
+  return classNames;
+}
