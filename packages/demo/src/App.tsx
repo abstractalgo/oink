@@ -1,4 +1,4 @@
-import { oink } from 'oink';
+import { oink } from "oink";
 
 const container = oink(`
   max-width: 800px;
@@ -27,7 +27,7 @@ const card = oink(`
 
 const cardTitle = oink(`
   font-size: 1.25rem;
-  color: #1a1a1a;
+  color: blue;
   margin-bottom: 0.5rem;
 `);
 
@@ -82,7 +82,7 @@ export default function App() {
 
       <div className={card}>
         <h2 className={cardTitle}>Buttons with States</h2>
-        <p className={cardText} style={{ marginBottom: '1rem' }}>
+        <p className={cardText} style={{ marginBottom: "1rem" }}>
           Buttons with hover and active states:
         </p>
         <button className={button}>Click Me</button>
@@ -90,11 +90,11 @@ export default function App() {
 
       <div className={card}>
         <h2 className={cardTitle}>Badges</h2>
-        <p className={cardText} style={{ marginBottom: '1rem' }}>
+        <p className={cardText} style={{ marginBottom: "1rem" }}>
           Simple badge component:
         </p>
-        <span className={badge}>New</span>{' '}
-        <span className={badge}>Featured</span>{' '}
+        <span className={badge}>New</span>{" "}
+        <span className={badge}>Featured</span>{" "}
         <span className={badge}>Popular</span>
       </div>
     </div>
