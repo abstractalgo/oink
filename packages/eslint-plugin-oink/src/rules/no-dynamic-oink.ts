@@ -1,20 +1,20 @@
-import type { Rule } from 'eslint';
+import type { Rule } from "eslint";
 
-const OINK_FUNCTIONS = ['oink', 'oink2'];
+const OINK_FUNCTIONS = ["oink", "oinkz"];
 
 const rule: Rule.RuleModule = {
   meta: {
-    type: 'problem',
+    type: "problem",
     docs: {
-      description: 'Disallow dynamic values in oink() and oink2() calls',
+      description: "Disallow dynamic values in oink() and oinkz() calls",
       recommended: true,
     },
     messages: {
       noDynamicOink:
-        '{{fn}}() must be called with a static string literal or template literal without expressions. Dynamic values cannot be resolved at compile time.',
+        "{{fn}}() must be called with a static string literal or template literal without expressions. Dynamic values cannot be resolved at compile time.",
       noExpressions:
-        'Template literals in {{fn}}() cannot contain expressions. Use a plain string instead.',
-      noArgument: '{{fn}}() must be called with exactly one string argument.',
+        "Template literals in {{fn}}() cannot contain expressions. Use a plain string instead.",
+      noArgument: "{{fn}}() must be called with exactly one string argument.",
     },
     schema: [],
   },
@@ -22,8 +22,11 @@ const rule: Rule.RuleModule = {
   create(context) {
     return {
       CallExpression(node) {
-        // Check if this is a call to `oink` or `oink2`
-        if (node.callee.type !== 'Identifier' || !OINK_FUNCTIONS.includes(node.callee.name)) {
+        // Check if this is a call to `oink` or `oinkz`
+        if (
+          node.callee.type !== "Identifier" ||
+          !OINK_FUNCTIONS.includes(node.callee.name)
+        ) {
           return;
         }
 
@@ -33,7 +36,7 @@ const rule: Rule.RuleModule = {
         if (node.arguments.length !== 1) {
           context.report({
             node,
-            messageId: 'noArgument',
+            messageId: "noArgument",
             data: { fn },
           });
           return;
@@ -42,26 +45,26 @@ const rule: Rule.RuleModule = {
         const arg = node.arguments[0];
 
         // Check for spread elements
-        if (arg.type === 'SpreadElement') {
+        if (arg.type === "SpreadElement") {
           context.report({
             node: arg,
-            messageId: 'noDynamicOink',
+            messageId: "noDynamicOink",
             data: { fn },
           });
           return;
         }
 
         // Allow string literals
-        if (arg.type === 'Literal' && typeof arg.value === 'string') {
+        if (arg.type === "Literal" && typeof arg.value === "string") {
           return;
         }
 
         // Allow template literals without expressions
-        if (arg.type === 'TemplateLiteral') {
+        if (arg.type === "TemplateLiteral") {
           if (arg.expressions.length > 0) {
             context.report({
               node: arg,
-              messageId: 'noExpressions',
+              messageId: "noExpressions",
               data: { fn },
             });
           }
@@ -71,7 +74,7 @@ const rule: Rule.RuleModule = {
         // Everything else is not allowed
         context.report({
           node: arg,
-          messageId: 'noDynamicOink',
+          messageId: "noDynamicOink",
           data: { fn },
         });
       },

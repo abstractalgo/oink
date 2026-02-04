@@ -1,7 +1,7 @@
-import { parseSync } from 'oxc-parser';
-import MagicString from 'magic-string';
-import { generateClassName } from './utils.js';
-import { transformCSS, parseOink2Styles, type Oink2ClassInfo } from './css.js';
+import { parseSync } from "oxc-parser";
+import MagicString from "magic-string";
+import { generateClassName } from "./utils.js";
+import { transformCSS, parseOinkzStyles, type OinkzClassInfo } from "./css.js";
 
 export interface OinkCall {
   className: string;
@@ -9,40 +9,42 @@ export interface OinkCall {
   generatedCSS: string;
 }
 
-export interface Oink2Call {
-  classes: Oink2ClassInfo[];
+export interface OinkzCall {
+  classes: OinkzClassInfo[];
   generatedCSS: string;
 }
 
 export interface TransformResult {
   code: string;
   oinkCalls: OinkCall[];
-  oink2Calls: Oink2Call[];
+  oinkzCalls: OinkzCall[];
 }
 
 /**
  * Quick check to avoid parsing files that don't use oink
  */
 function mightContainOink(code: string): boolean {
-  return code.includes('oink(') || code.includes('oink2(');
+  return code.includes("oink(") || code.includes("oinkz(");
 }
 
 /**
  * Extract CSS string from an AST node
  */
 function extractCssFromNode(node: any): string | null {
-  if (node.type === 'StringLiteral') {
+  if (node.type === "StringLiteral") {
     return node.value;
   }
 
-  if (node.type === 'TemplateLiteral') {
+  if (node.type === "TemplateLiteral") {
     // Only support template literals without expressions
     if (node.expressions && node.expressions.length > 0) {
       return null;
     }
     // For oxc-parser, we need to extract from quasis
     if (node.quasis && node.quasis.length > 0) {
-      return node.quasis.map((q: any) => q.value?.cooked ?? q.value?.raw ?? '').join('');
+      return node.quasis
+        .map((q: any) => q.value?.cooked ?? q.value?.raw ?? "")
+        .join("");
     }
   }
 
@@ -53,7 +55,7 @@ function extractCssFromNode(node: any): string | null {
  * Simple recursive AST walker
  */
 function walk(node: any, callback: (node: any) => void) {
-  if (!node || typeof node !== 'object') return;
+  if (!node || typeof node !== "object") return;
 
   callback(node);
 
@@ -63,43 +65,43 @@ function walk(node: any, callback: (node: any) => void) {
       for (const item of child) {
         walk(item, callback);
       }
-    } else if (child && typeof child === 'object' && child.type) {
+    } else if (child && typeof child === "object" && child.type) {
       walk(child, callback);
     }
   }
 }
 
 /**
- * Find all oink() and oink2() calls in the source code using AST parsing
+ * Find all oink() and oinkz() calls in the source code using AST parsing
  */
 export function findAllOinkCalls(
   code: string,
   filePath: string,
-  isDev: boolean
-): { oinkCalls: OinkCall[]; oink2Calls: Oink2Call[] } {
+  isDev: boolean,
+): { oinkCalls: OinkCall[]; oinkzCalls: OinkzCall[] } {
   // Quick bailout - skip parsing if file doesn't contain oink
   if (!mightContainOink(code)) {
-    return { oinkCalls: [], oink2Calls: [] };
+    return { oinkCalls: [], oinkzCalls: [] };
   }
 
   const oinkCalls: OinkCall[] = [];
-  const oink2Calls: Oink2Call[] = [];
+  const oinkzCalls: OinkzCall[] = [];
 
   try {
     const result = parseSync(filePath, code);
     const ast = result.program;
 
     let oinkIndex = 0;
-    let oink2Index = 0;
+    let oinkzIndex = 0;
 
     walk(ast, (node) => {
-      if (node.type !== 'CallExpression') return;
+      if (node.type !== "CallExpression") return;
 
       const callee = node.callee;
-      if (!callee || callee.type !== 'Identifier') return;
+      if (!callee || callee.type !== "Identifier") return;
 
-      // Only process oink() and oink2() calls
-      if (callee.name !== 'oink' && callee.name !== 'oink2') return;
+      // Only process oink() and oinkz() calls
+      if (callee.name !== "oink" && callee.name !== "oinkz") return;
 
       const args = node.arguments;
       if (!args || args.length === 0) return;
@@ -110,12 +112,12 @@ export function findAllOinkCalls(
       const css = extractCssFromNode(arg);
       if (css === null) {
         console.warn(
-          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`
+          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`,
         );
         return;
       }
 
-      if (callee.name === 'oink') {
+      if (callee.name === "oink") {
         const className = generateClassName(filePath, css, oinkIndex, isDev);
         const generatedCSS = transformCSS(css, className);
 
@@ -126,42 +128,48 @@ export function findAllOinkCalls(
         });
 
         oinkIndex++;
-      } else if (callee.name === 'oink2') {
-        const result = parseOink2Styles(css, (originalName) =>
-          generateClassName(filePath, css + originalName, oink2Index, isDev, originalName)
+      } else if (callee.name === "oinkz") {
+        const result = parseOinkzStyles(css, (originalName) =>
+          generateClassName(
+            filePath,
+            css + originalName,
+            oinkzIndex,
+            isDev,
+            originalName,
+          ),
         );
 
-        oink2Calls.push({
+        oinkzCalls.push({
           classes: result.classes,
           generatedCSS: result.css,
         });
 
-        oink2Index++;
+        oinkzIndex++;
       }
     });
   } catch (e) {
     console.error(`[vite-plugin-oink] Failed to parse ${filePath}:`, e);
   }
 
-  return { oinkCalls, oink2Calls };
+  return { oinkCalls, oinkzCalls };
 }
 
 // Keep backward compatibility
 export function findOinkCalls(
   code: string,
   filePath: string,
-  isDev: boolean
+  isDev: boolean,
 ): OinkCall[] {
   return findAllOinkCalls(code, filePath, isDev).oinkCalls;
 }
 
 /**
- * Transform the source code by replacing oink() and oink2() calls
+ * Transform the source code by replacing oink() and oinkz() calls
  */
 export function transformCode(
   code: string,
   filePath: string,
-  isDev: boolean
+  isDev: boolean,
 ): TransformResult | null {
   // Quick bailout - skip parsing if file doesn't contain oink
   if (!mightContainOink(code)) {
@@ -169,7 +177,7 @@ export function transformCode(
   }
 
   const oinkCalls: OinkCall[] = [];
-  const oink2Calls: Oink2Call[] = [];
+  const oinkzCalls: OinkzCall[] = [];
 
   try {
     const result = parseSync(filePath, code);
@@ -177,17 +185,17 @@ export function transformCode(
 
     const s = new MagicString(code);
     let oinkIndex = 0;
-    let oink2Index = 0;
+    let oinkzIndex = 0;
     let hasTransforms = false;
 
     walk(ast, (node) => {
-      if (node.type !== 'CallExpression') return;
+      if (node.type !== "CallExpression") return;
 
       const callee = node.callee;
-      if (!callee || callee.type !== 'Identifier') return;
+      if (!callee || callee.type !== "Identifier") return;
 
-      // Only process oink() and oink2() calls
-      if (callee.name !== 'oink' && callee.name !== 'oink2') return;
+      // Only process oink() and oinkz() calls
+      if (callee.name !== "oink" && callee.name !== "oinkz") return;
 
       const args = node.arguments;
       if (!args || args.length === 0) return;
@@ -198,12 +206,12 @@ export function transformCode(
       const css = extractCssFromNode(arg);
       if (css === null) {
         console.warn(
-          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`
+          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`,
         );
         return;
       }
 
-      if (callee.name === 'oink') {
+      if (callee.name === "oink") {
         const className = generateClassName(filePath, css, oinkIndex, isDev);
         const generatedCSS = transformCSS(css, className);
 
@@ -220,24 +228,30 @@ export function transformCode(
         }
 
         oinkIndex++;
-      } else if (callee.name === 'oink2') {
-        const result = parseOink2Styles(css, (originalName) =>
-          generateClassName(filePath, css + originalName, oink2Index, isDev, originalName)
+      } else if (callee.name === "oinkz") {
+        const result = parseOinkzStyles(css, (originalName) =>
+          generateClassName(
+            filePath,
+            css + originalName,
+            oinkzIndex,
+            isDev,
+            originalName,
+          ),
         );
 
-        oink2Calls.push({
+        oinkzCalls.push({
           classes: result.classes,
           generatedCSS: result.css,
         });
 
-        // Replace the oink2() call with an object literal
+        // Replace the oinkz() call with an object literal
         if (node.start !== undefined && node.end !== undefined) {
           const objectLiteral = generateObjectLiteral(result.classes);
           s.overwrite(node.start, node.end, objectLiteral);
           hasTransforms = true;
         }
 
-        oink2Index++;
+        oinkzIndex++;
       }
     });
 
@@ -245,7 +259,7 @@ export function transformCode(
       return null;
     }
 
-    return { code: s.toString(), oinkCalls, oink2Calls };
+    return { code: s.toString(), oinkCalls, oinkzCalls };
   } catch (e) {
     console.error(`[vite-plugin-oink] Failed to transform ${filePath}:`, e);
     return null;
@@ -256,9 +270,10 @@ export function transformCode(
  * Generate an object literal string from class info
  * e.g., { container: "o_abc123", title: "o_def456" }
  */
-function generateObjectLiteral(classes: Oink2ClassInfo[]): string {
+function generateObjectLiteral(classes: OinkzClassInfo[]): string {
   const entries = classes.map(
-    (c) => `${JSON.stringify(c.originalName)}: ${JSON.stringify(c.generatedName)}`
+    (c) =>
+      `${JSON.stringify(c.originalName)}: ${JSON.stringify(c.generatedName)}`,
   );
-  return `{ ${entries.join(', ')} }`;
+  return `{ ${entries.join(", ")} }`;
 }

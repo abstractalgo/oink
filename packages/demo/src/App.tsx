@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { oink, oink2 } from "oink";
+import { oink, oinkz } from "oink";
 
 const container = oink(`
   max-width: 800px;
@@ -67,9 +67,9 @@ const badge = oink(`
   font-weight: 500;
 `);
 
-// Example using oink2() for CSS-modules-like syntax
+// Example using oinkz() for CSS-modules-like syntax
 // Class references like .alert.success get their names replaced
-const alertStyles = oink2(`
+const alertStyles = oinkz(`
   .alert {
     padding: 1rem;
     border-radius: 8px;
@@ -104,7 +104,7 @@ const alertStyles = oink2(`
   }
 `);
 
-const myStyle = oink2(`
+const myStyle = oinkz(`
   .red {
     color: red;
   }
@@ -161,9 +161,9 @@ export default function App() {
       </div>
 
       <div className={card}>
-        <h2 className={cardTitle}>Alerts (using oink2)</h2>
+        <h2 className={cardTitle}>Alerts (using oinkz)</h2>
         <p className={cardText} style={{ marginBottom: "1rem" }}>
-          CSS-modules-like syntax with oink2():
+          CSS-modules-like syntax with oinkz():
         </p>
         <div className={`${alertStyles.alert} ${alertStyles.success}`}>
           Success! Your changes have been saved.

@@ -36,7 +36,7 @@ export function oink(css: string): string {
  *
  * @example
  * ```tsx
- * const styles = oink2(`
+ * const styles = oinkz(`
  *   .container {
  *     max-width: 800px;
  *   }
@@ -49,8 +49,8 @@ export function oink(css: string): string {
  * // styles.title => "o_def456"
  * ```
  */
-export function oink2<K extends string = string>(
-  styles: string
+export function oinkz<K extends string = string>(
+  styles: string,
 ): Record<K, string> {
   // Runtime fallback - parse class names and generate hashes
   // In production, this entire call is replaced with a literal object
@@ -71,7 +71,7 @@ function simpleHash(str: string): string {
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
+    hash = (hash << 5) - hash + char;
     hash = hash & hash; // Convert to 32bit integer
   }
   return Math.abs(hash).toString(36).slice(0, 8);

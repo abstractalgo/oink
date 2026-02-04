@@ -1,10 +1,15 @@
-import type { Plugin, ResolvedConfig } from 'vite';
-import { shouldTransformFile, isCSSFile } from './utils.js';
-import { transformCode, findAllOinkCalls, type OinkCall, type Oink2Call } from './transform.js';
-import { readFileSync } from 'fs';
+import type { Plugin, ResolvedConfig } from "vite";
+import { shouldTransformFile, isCSSFile } from "./utils.js";
+import {
+  transformCode,
+  findAllOinkCalls,
+  type OinkCall,
+  type OinkzCall,
+} from "./transform.js";
+import { readFileSync } from "fs";
 
-const OINK_MARKER = '@oink;';
-const VIRTUAL_CSS_SUFFIX = '.oink.css';
+const OINK_MARKER = "@oink;";
+const VIRTUAL_CSS_SUFFIX = ".oink.css";
 
 export interface OinkPluginOptions {
   // Future options can go here
@@ -12,7 +17,7 @@ export interface OinkPluginOptions {
 
 interface CollectedCSS {
   oinkCalls: OinkCall[];
-  oink2Calls: Oink2Call[];
+  oinkzCalls: OinkzCall[];
 }
 
 export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
@@ -20,8 +25,8 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
   const collectedCSS = new Map<string, CollectedCSS>();
 
   return {
-    name: 'vite-plugin-oink',
-    enforce: 'pre',
+    name: "vite-plugin-oink",
+    enforce: "pre",
 
     configResolved(resolvedConfig) {
       config = resolvedConfig;
@@ -34,14 +39,14 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
     resolveId(id) {
       // Handle virtual CSS modules (e.g., /path/to/App.tsx.oink.css)
       if (id.endsWith(VIRTUAL_CSS_SUFFIX)) {
-        return '\0' + id;
+        return "\0" + id;
       }
       return null;
     },
 
     load(id) {
       // Load virtual CSS module content
-      if (id.startsWith('\0') && id.endsWith(VIRTUAL_CSS_SUFFIX)) {
+      if (id.startsWith("\0") && id.endsWith(VIRTUAL_CSS_SUFFIX)) {
         const originalFile = id.slice(1, -VIRTUAL_CSS_SUFFIX.length);
         const collected = collectedCSS.get(originalFile);
         if (collected) {
@@ -49,12 +54,12 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
           for (const call of collected.oinkCalls) {
             cssBlocks.push(call.generatedCSS);
           }
-          for (const call of collected.oink2Calls) {
+          for (const call of collected.oinkzCalls) {
             cssBlocks.push(call.generatedCSS);
           }
-          return cssBlocks.join('\n\n');
+          return cssBlocks.join("\n\n");
         }
-        return '';
+        return "";
       }
       return null;
     },
@@ -62,14 +67,17 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
     transform(code, id) {
       // Transform JS/TS/JSX/TSX files
       if (shouldTransformFile(id)) {
-        const isDev = config.command === 'serve';
+        const isDev = config.command === "serve";
         const result = transformCode(code, id, isDev);
 
-        if (result && (result.oinkCalls.length > 0 || result.oink2Calls.length > 0)) {
+        if (
+          result &&
+          (result.oinkCalls.length > 0 || result.oinkzCalls.length > 0)
+        ) {
           // Store CSS for this file
           collectedCSS.set(id, {
             oinkCalls: result.oinkCalls,
-            oink2Calls: result.oink2Calls,
+            oinkzCalls: result.oinkzCalls,
           });
 
           let transformedCode = result.code;
@@ -97,10 +105,10 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
 
       // Transform CSS files with the marker (production only)
       if (isCSSFile(id) && code.includes(OINK_MARKER)) {
-        if (config.command === 'serve') {
+        if (config.command === "serve") {
           // In dev mode, remove the marker - styles come from virtual modules
           return {
-            code: code.replace(OINK_MARKER, ''),
+            code: code.replace(OINK_MARKER, ""),
             map: null,
           };
         }
@@ -116,16 +124,16 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
 
       // Re-read and re-process the file to get updated CSS
       try {
-        const code = readFileSync(file, 'utf-8');
+        const code = readFileSync(file, "utf-8");
         const isDev = true;
-        const { oinkCalls, oink2Calls } = findAllOinkCalls(code, file, isDev);
+        const { oinkCalls, oinkzCalls } = findAllOinkCalls(code, file, isDev);
 
-        if (oinkCalls.length > 0 || oink2Calls.length > 0) {
+        if (oinkCalls.length > 0 || oinkzCalls.length > 0) {
           // Update collected CSS with new content
-          collectedCSS.set(file, { oinkCalls, oink2Calls });
+          collectedCSS.set(file, { oinkCalls, oinkzCalls });
 
           // Invalidate the virtual CSS module
-          const virtualId = '\0' + file + VIRTUAL_CSS_SUFFIX;
+          const virtualId = "\0" + file + VIRTUAL_CSS_SUFFIX;
           const cssMod = server.moduleGraph.getModuleById(virtualId);
 
           if (cssMod) {
@@ -143,15 +151,15 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
 
     // For production builds, inject collected CSS at the marker
     generateBundle(_options, bundle) {
-      if (config.command !== 'build') return;
+      if (config.command !== "build") return;
 
       const allCSS = getAllCollectedCSS();
       if (!allCSS) return;
 
       // Find CSS assets and replace the @oink marker
       for (const [_fileName, chunk] of Object.entries(bundle)) {
-        if (chunk.type === 'asset' && typeof chunk.source === 'string') {
-          if (chunk.source.includes('@oink')) {
+        if (chunk.type === "asset" && typeof chunk.source === "string") {
+          if (chunk.source.includes("@oink")) {
             chunk.source = chunk.source.replace(/@oink;?/g, allCSS);
           }
         }
@@ -165,11 +173,11 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
       for (const call of collected.oinkCalls) {
         cssBlocks.push(call.generatedCSS);
       }
-      for (const call of collected.oink2Calls) {
+      for (const call of collected.oinkzCalls) {
         cssBlocks.push(call.generatedCSS);
       }
     }
-    return cssBlocks.join('\n\n');
+    return cssBlocks.join("\n\n");
   }
 }
 

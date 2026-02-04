@@ -1,6 +1,6 @@
-import postcss from 'postcss';
-import nested from 'postcss-nested';
-import selectorParser from 'postcss-selector-parser';
+import postcss from "postcss";
+import nested from "postcss-nested";
+import selectorParser from "postcss-selector-parser";
 
 /**
  * Preprocess CSS to convert bare pseudo-selectors to parent-attached form.
@@ -18,7 +18,7 @@ import selectorParser from 'postcss-selector-parser';
 function preprocessPseudoSelectors(css: string): string {
   // Match lines that start with : or :: (pseudo-selectors) at the rule level
   // and prefix them with &
-  return css.replace(/(\n|^)\s*(:[:a-zA-Z-]+)\s*\{/g, '$1&$2 {');
+  return css.replace(/(\n|^)\s*(:[:a-zA-Z-]+)\s*\{/g, "$1&$2 {");
 }
 
 /**
@@ -48,18 +48,18 @@ export function transformCSS(css: string, className: string): string {
   return result.css;
 }
 
-export interface Oink2ClassInfo {
+export interface OinkzClassInfo {
   originalName: string;
   generatedName: string;
 }
 
-export interface Oink2Result {
-  classes: Oink2ClassInfo[];
+export interface OinkzResult {
+  classes: OinkzClassInfo[];
   css: string;
 }
 
 /**
- * Parse oink2() stylesheet and extract class information.
+ * Parse oinkz() stylesheet and extract class information.
  * Similar to CSS modules:
  * - Only top-level class selectors are exported
  * - All class references throughout the CSS are replaced with generated names
@@ -73,12 +73,12 @@ export interface Oink2Result {
  *   - classes: [{ originalName: 'container', generatedName: 'o_abc' }, { originalName: 'title', generatedName: 'o_def' }]
  *   - css: .o_abc { max-width: 800px; } .o_def { font-size: 2rem; } .o_abc .o_def { color: blue; }
  */
-export function parseOink2Styles(
+export function parseOinkzStyles(
   styles: string,
-  generateClassName: (originalName: string) => string
-): Oink2Result {
+  generateClassName: (originalName: string) => string,
+): OinkzResult {
   const classMap = new Map<string, string>();
-  const exportedClasses: Oink2ClassInfo[] = [];
+  const exportedClasses: OinkzClassInfo[] = [];
 
   // Parse with postcss
   const root = postcss.parse(styles);
@@ -86,7 +86,7 @@ export function parseOink2Styles(
   // First pass: collect all top-level class names and generate mappings
   root.walkRules((rule) => {
     // Only process top-level rules for export
-    if (rule.parent?.type !== 'root') return;
+    if (rule.parent?.type !== "root") return;
 
     // Extract class name from simple class selector (e.g., ".container")
     const match = rule.selector.match(/^\.([a-zA-Z_][a-zA-Z0-9_-]*)$/);
@@ -124,7 +124,10 @@ export function parseOink2Styles(
  * Uses postcss-selector-parser for robust parsing (same as CSS modules)
  * e.g., ".container .title" -> ".o_abc123 .o_def456"
  */
-function replaceClassReferences(selector: string, classMap: Map<string, string>): string {
+function replaceClassReferences(
+  selector: string,
+  classMap: Map<string, string>,
+): string {
   const processor = selectorParser((selectors) => {
     selectors.walkClasses((classNode) => {
       const generated = classMap.get(classNode.value);
@@ -138,17 +141,17 @@ function replaceClassReferences(selector: string, classMap: Map<string, string>)
 }
 
 /**
- * Extract class names from oink2() stylesheet without full transformation
+ * Extract class names from oinkz() stylesheet without full transformation
  * Used for quick extraction during AST traversal
  */
-export function extractOink2ClassNames(styles: string): string[] {
+export function extractOinkzClassNames(styles: string): string[] {
   const classNames: string[] = [];
 
   try {
     const root = postcss.parse(styles);
 
     root.walkRules((rule) => {
-      if (rule.parent?.type !== 'root') return;
+      if (rule.parent?.type !== "root") return;
 
       const match = rule.selector.match(/^\.([a-zA-Z_][a-zA-Z0-9_-]*)$/);
       if (match) {
