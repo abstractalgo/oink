@@ -27,7 +27,7 @@ const card = oink(`
 
 const cardTitle = oink(`
   font-size: 1.25rem;
-  color: red;
+  color: grey;
   margin-bottom: 0.5rem;
 `);
 
