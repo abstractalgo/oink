@@ -90,6 +90,18 @@ export default defineConfig({
 })
 ```
 
+#### Plugin Options
+
+```ts
+oinkPlugin({
+  // Inline class names at usage sites and remove intermediate variables
+  // - true: Always inline
+  // - false: Never inline
+  // - 'production': Only inline in production builds (default)
+  inline: 'production',
+})
+```
+
 ### 3. Add CSS marker
 
 Add `@oink;` in your CSS file where generated styles should be inserted:
@@ -139,16 +151,24 @@ export default [
 1. **Build time**: The Vite plugin parses your JS/TS/JSX/TSX files
 2. **Extraction**: Finds all `oink` and `oinkz` tagged templates
 3. **Transformation**: Replaces them with generated class name strings/objects
-4. **CSS output**: Collects all CSS and inserts it at the `@oink;` marker
+4. **Constant propagation**: In production, inlines values and removes intermediate variables
+5. **CSS output**: Collects all CSS and inserts it at the `@oink;` marker
 
 Before build:
 ```tsx
 const btn = oink`color: red;`
+<div className={btn}>
 ```
 
-After build:
+After build (production):
 ```tsx
-const btn = "oink_a1b2c3"
+<div className="o_a1b2c3">
+```
+
+In dev mode, variables are preserved for easier debugging:
+```tsx
+const btn = "btn_a1b2c3"
+<div className={btn}>
 ```
 
 ## Type Safety

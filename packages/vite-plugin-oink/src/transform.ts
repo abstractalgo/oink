@@ -164,13 +164,70 @@ export function findOinkCalls(
   return findAllOinkCalls(code, filePath, isDev).oinkCalls;
 }
 
+interface OinkBinding {
+  type: "oink";
+  variableName: string;
+  className: string;
+  declaratorStart: number;
+  declaratorEnd: number;
+  declarationNode: any;
+}
+
+interface OinkzBindingForInline {
+  type: "oinkz";
+  variableName: string;
+  classMap: Map<string, string>; // originalName -> generatedName
+  declaratorStart: number;
+  declaratorEnd: number;
+  declarationNode: any;
+}
+
+type Binding = OinkBinding | OinkzBindingForInline;
+
+interface Reference {
+  binding: Binding;
+  node: any;
+  // For oinkz, the property being accessed
+  property?: string;
+}
+
+/**
+ * Check if a reference can be safely inlined
+ */
+function canInlineReference(ref: Reference, parent: any): boolean {
+  if (ref.binding.type === "oink") {
+    // For oink, we can inline simple identifier usages
+    // Safe: className={btn}, `${btn}`, btn + "x"
+    // Unsafe: doSomething(btn), { btn }, [btn]
+    if (!parent) return false;
+
+    // Safe contexts for identifier
+    const safeParentTypes = [
+      "JSXExpressionContainer", // className={btn}
+      "TemplateLiteral", // `${btn}`
+      "BinaryExpression", // btn + "x"
+      "ConditionalExpression", // cond ? btn : other
+      "LogicalExpression", // btn || other
+      "MemberExpression", // Shouldn't happen for oink but handle it
+    ];
+
+    return safeParentTypes.includes(parent.type);
+  } else {
+    // For oinkz, we can only inline property access: styles.container
+    // The reference should already be a MemberExpression
+    return ref.property !== undefined;
+  }
+}
+
 /**
  * Transform the source code by replacing oink`` and oinkz`` tagged templates
+ * Also performs constant propagation to inline values where safe
  */
 export function transformCode(
   code: string,
   filePath: string,
   isDev: boolean,
+  shouldInline: boolean = false,
 ): TransformResult | null {
   // Quick bailout - skip parsing if file doesn't contain oink
   if (!mightContainOink(code)) {
@@ -189,16 +246,42 @@ export function transformCode(
     let oinkzIndex = 0;
     let hasTransforms = false;
 
+    // Track bindings for constant propagation
+    const bindings: Binding[] = [];
+    const references: Reference[] = [];
+    const parentMap = new Map<any, any>();
+
+    // Build parent map for context checking
+    function buildParentMap(node: any, parent: any = null) {
+      if (!node || typeof node !== "object") return;
+      parentMap.set(node, parent);
+
+      for (const key in node) {
+        const child = node[key];
+        if (Array.isArray(child)) {
+          for (const item of child) {
+            buildParentMap(item, node);
+          }
+        } else if (child && typeof child === "object" && child.type) {
+          buildParentMap(child, node);
+        }
+      }
+    }
+
+    buildParentMap(ast);
+
+    // First pass: find all oink/oinkz variable declarations
     walk(ast, (node) => {
-      if (node.type !== "TaggedTemplateExpression") return;
+      if (node.type !== "VariableDeclarator") return;
+      if (!node.init || node.init.type !== "TaggedTemplateExpression") return;
+      if (!node.id || node.id.type !== "Identifier") return;
 
-      const tag = node.tag;
+      const tagged = node.init;
+      const tag = tagged.tag;
       if (!tag || tag.type !== "Identifier") return;
-
-      // Only process oink`` and oinkz`` tagged templates
       if (tag.name !== "oink" && tag.name !== "oinkz") return;
 
-      const css = extractCssFromTemplateLiteral(node.quasi);
+      const css = extractCssFromTemplateLiteral(tagged.quasi);
       if (css === null) {
         console.warn(
           `[vite-plugin-oink] Template expressions not supported in ${tag.name}\`\` in ${filePath}`,
@@ -206,23 +289,25 @@ export function transformCode(
         return;
       }
 
+      const variableName = node.id.name;
+
       if (tag.name === "oink") {
         const className = generateClassName(filePath, css, oinkIndex, isDev);
         const generatedCSS = transformCSS(css, className);
 
-        oinkCalls.push({
+        oinkCalls.push({ className, css, generatedCSS });
+
+        bindings.push({
+          type: "oink",
+          variableName,
           className,
-          css,
-          generatedCSS,
+          declaratorStart: node.start,
+          declaratorEnd: node.end,
+          declarationNode: parentMap.get(node), // VariableDeclaration
         });
 
-        // Replace the oink`` tagged template with the class name string
-        if (node.start !== undefined && node.end !== undefined) {
-          s.overwrite(node.start, node.end, JSON.stringify(className));
-          hasTransforms = true;
-        }
-
         oinkIndex++;
+        hasTransforms = true;
       } else if (tag.name === "oinkz") {
         const result = parseOinkzStyles(css, (originalName) =>
           generateClassName(
@@ -234,24 +319,190 @@ export function transformCode(
           ),
         );
 
-        oinkzCalls.push({
-          classes: result.classes,
-          generatedCSS: result.css,
-        });
+        oinkzCalls.push({ classes: result.classes, generatedCSS: result.css });
 
-        // Replace the oinkz`` tagged template with an object literal
-        if (node.start !== undefined && node.end !== undefined) {
-          const objectLiteral = generateObjectLiteral(result.classes);
-          s.overwrite(node.start, node.end, objectLiteral);
-          hasTransforms = true;
+        const classMap = new Map<string, string>();
+        for (const c of result.classes) {
+          classMap.set(c.originalName, c.generatedName);
         }
 
+        bindings.push({
+          type: "oinkz",
+          variableName,
+          classMap,
+          declaratorStart: node.start,
+          declaratorEnd: node.end,
+          declarationNode: parentMap.get(node),
+        });
+
         oinkzIndex++;
+        hasTransforms = true;
       }
     });
 
     if (!hasTransforms) {
       return null;
+    }
+
+    // Second pass: find all references to bound variables
+    walk(ast, (node) => {
+      if (node.type === "Identifier") {
+        const binding = bindings.find((b) => b.variableName === node.name);
+        if (!binding) return;
+
+        // Skip the declaration itself
+        const parent = parentMap.get(node);
+        if (parent?.type === "VariableDeclarator" && parent.id === node) return;
+
+        if (binding.type === "oink") {
+          references.push({ binding, node });
+        }
+        // For oinkz, we only track MemberExpression accesses
+      } else if (node.type === "MemberExpression" && !node.computed) {
+        const obj = node.object;
+        if (obj?.type !== "Identifier") return;
+
+        const binding = bindings.find(
+          (b) => b.type === "oinkz" && b.variableName === obj.name,
+        );
+        if (!binding) return;
+
+        const prop = node.property;
+        if (prop?.type !== "Identifier") return;
+
+        references.push({
+          binding,
+          node,
+          property: prop.name,
+        });
+      }
+    });
+
+    // Check which bindings can be fully inlined
+    const canInline = new Map<Binding, boolean>();
+
+    for (const binding of bindings) {
+      // Skip inlining if disabled
+      if (!shouldInline) {
+        canInline.set(binding, false);
+        continue;
+      }
+
+      const bindingRefs = references.filter((r) => r.binding === binding);
+
+      if (bindingRefs.length === 0) {
+        // No references - can remove declaration entirely
+        canInline.set(binding, true);
+        continue;
+      }
+
+      // Check if ALL references are safe to inline
+      const allSafe = bindingRefs.every((ref) => {
+        const parent = parentMap.get(ref.node);
+        return canInlineReference(ref, parent);
+      });
+
+      canInline.set(binding, allSafe);
+    }
+
+    // Apply transformations
+    for (const binding of bindings) {
+      const shouldInline = canInline.get(binding);
+      const bindingRefs = references.filter((r) => r.binding === binding);
+
+      if (shouldInline) {
+        // Inline all references
+        for (const ref of bindingRefs) {
+          if (binding.type === "oink") {
+            s.overwrite(
+              ref.node.start,
+              ref.node.end,
+              JSON.stringify(binding.className),
+            );
+          } else {
+            // oinkz property access
+            const generatedName = binding.classMap.get(ref.property!);
+            if (generatedName) {
+              s.overwrite(
+                ref.node.start,
+                ref.node.end,
+                JSON.stringify(generatedName),
+              );
+            }
+          }
+        }
+
+        // Remove the declaration
+        const declNode = binding.declarationNode;
+        if (declNode?.type === "VariableDeclaration") {
+          if (declNode.declarations.length === 1) {
+            // Only declarator, remove entire declaration including newline
+            let end = declNode.end;
+            // Try to remove trailing newline
+            if (code[end] === "\n") end++;
+            s.remove(declNode.start, end);
+          } else {
+            // Multiple declarators, only remove this one
+            // Find the comma and remove it too
+            const idx = declNode.declarations.indexOf(
+              declNode.declarations.find(
+                (d: any) => d.start === binding.declaratorStart,
+              ),
+            );
+            if (idx === 0) {
+              // First declarator, remove up to next
+              const next = declNode.declarations[1];
+              s.remove(binding.declaratorStart, next.start);
+            } else {
+              // Not first, remove from previous comma
+              const prev = declNode.declarations[idx - 1];
+              s.remove(prev.end, binding.declaratorEnd);
+            }
+          }
+        }
+      } else {
+        // Can't inline - just replace the tagged template with the value
+        if (binding.type === "oink") {
+          const declNode = ast.body
+            .flatMap((n: any) =>
+              n.type === "VariableDeclaration" ? n.declarations : [],
+            )
+            .find(
+              (d: any) =>
+                d.id?.name === binding.variableName &&
+                d.init?.type === "TaggedTemplateExpression",
+            );
+          if (declNode?.init) {
+            s.overwrite(
+              declNode.init.start,
+              declNode.init.end,
+              JSON.stringify(binding.className),
+            );
+          }
+        } else {
+          const declNode = ast.body
+            .flatMap((n: any) =>
+              n.type === "VariableDeclaration" ? n.declarations : [],
+            )
+            .find(
+              (d: any) =>
+                d.id?.name === binding.variableName &&
+                d.init?.type === "TaggedTemplateExpression",
+            );
+          if (declNode?.init) {
+            s.overwrite(
+              declNode.init.start,
+              declNode.init.end,
+              generateObjectLiteral(
+                Array.from(binding.classMap.entries()).map(([orig, gen]) => ({
+                  originalName: orig,
+                  generatedName: gen,
+                })),
+              ),
+            );
+          }
+        }
+      }
     }
 
     return { code: s.toString(), oinkCalls, oinkzCalls };

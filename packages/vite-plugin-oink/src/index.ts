@@ -13,7 +13,13 @@ const OINK_MARKER = "@oink;";
 const VIRTUAL_CSS_SUFFIX = ".oink.css";
 
 export interface OinkPluginOptions {
-  // Future options can go here
+  /**
+   * Inline class names at usage sites and remove intermediate variables.
+   * - `true`: Always inline
+   * - `false`: Never inline
+   * - `'production'`: Only inline in production builds (default)
+   */
+  inline?: boolean | "production";
 }
 
 interface CollectedCSS {
@@ -21,7 +27,8 @@ interface CollectedCSS {
   oinkzCalls: OinkzCall[];
 }
 
-export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
+export function oinkPlugin(options: OinkPluginOptions = {}): Plugin {
+  const { inline = "production" } = options;
   let config: ResolvedConfig;
   const collectedCSS = new Map<string, CollectedCSS>();
 
@@ -94,7 +101,9 @@ export function oinkPlugin(_options: OinkPluginOptions = {}): Plugin {
           }
         }
 
-        const result = transformCode(code, id, isDev);
+        const shouldInline =
+          inline === true || (inline === "production" && !isDev);
+        const result = transformCode(code, id, isDev, shouldInline);
 
         if (
           result &&
