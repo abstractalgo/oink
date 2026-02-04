@@ -1,0 +1,9 @@
+{
+  "name": "oink-monorepo",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "bun run --filter './packages/oink' build && bun run --filter './packages/vite-plugin-oink' build",
+    "dev": "bun run --filter './packages/demo' dev"
+  }
+}
