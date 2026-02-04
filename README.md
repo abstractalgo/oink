@@ -69,6 +69,30 @@ const MyPage = () => (
 
 Only top-level simple class selectors (`.container`, `.title`) are exported. Compound selectors (`.foo.bar`) and descendant selectors (`.foo .bar`) style elements but aren't exported as properties.
 
+### Global styles in `oinkz`
+
+`oinkz` passes through global styles like `:root`, `@keyframes`, and `@font-face` unchanged:
+
+```tsx
+const styles = oinkz`
+  :root {
+    --primary: blue;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  .container {
+    color: var(--primary);
+    animation: fadeIn 0.3s;
+  }
+`
+```
+
+Only class selectors are transformed and exported - everything else is output as-is.
+
 ## Setup
 
 ### 1. Install packages

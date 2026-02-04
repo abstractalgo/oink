@@ -63,15 +63,18 @@ export interface OinkzResult {
  * Similar to CSS modules:
  * - Only top-level class selectors are exported
  * - All class references throughout the CSS are replaced with generated names
+ * - Global styles (at-rules like @keyframes, @font-face, and non-class selectors
+ *   like :root, html, body) are passed through unchanged
  *
  * Input:
  *   .container { max-width: 800px; }
  *   .title { font-size: 2rem; }
- *   .container .title { color: blue; }
+ *   :root { --primary: blue; }
+ *   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
  *
  * Output:
  *   - classes: [{ originalName: 'container', generatedName: 'o_abc' }, { originalName: 'title', generatedName: 'o_def' }]
- *   - css: .o_abc { max-width: 800px; } .o_def { font-size: 2rem; } .o_abc .o_def { color: blue; }
+ *   - css: .o_abc { max-width: 800px; } .o_def { font-size: 2rem; } :root { --primary: blue; } @keyframes fadeIn { ... }
  */
 export function parseOinkzStyles(
   styles: string,
@@ -100,17 +103,26 @@ export function parseOinkzStyles(
     }
   });
 
-  // Second pass: replace all class references in all selectors
+  // Second pass: replace class references in selectors that contain classes
   root.walkRules((rule) => {
-    rule.selector = replaceClassReferences(rule.selector, classMap);
+    // Skip selectors that don't contain any class references we know about
+    // This preserves global selectors like :root, html, body, *, etc.
+    const hasKnownClass = Array.from(classMap.keys()).some((className) =>
+      rule.selector.includes(`.${className}`),
+    );
 
-    // Handle pseudo-selectors that need & prefix
-    if (rule.selector.match(/^:[:a-zA-Z-]/)) {
+    if (hasKnownClass) {
+      rule.selector = replaceClassReferences(rule.selector, classMap);
+    }
+
+    // Handle pseudo-selectors that need & prefix (for nested rules)
+    if (rule.selector.match(/^:[:a-zA-Z-]/) && rule.parent?.type !== "root") {
       rule.selector = `&${rule.selector}`;
     }
   });
 
   // Process with postcss-nested to expand nesting
+  // At-rules like @keyframes, @font-face are automatically preserved
   const result = postcss([nested]).process(root, { from: undefined });
 
   return {

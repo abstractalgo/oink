@@ -105,11 +105,23 @@ const alertStyles = oinkz`
 `;
 
 const myStyle = oinkz`
+  :root {
+    --my-color: red;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.1; }
+  }
+
   .red {
-    color: red;
+    color: var(--my-color);
   }
   .meep {
     font-weight: 900;
+  }
+  .animated {
+    animation: pulse 2s infinite;
   }
   .red.active {
     border: 1px solid red;
@@ -124,6 +136,7 @@ export default function App() {
     <div className={container}>
       <div>
         <div className={myStyle.red}>red</div>
+        <div className={myStyle.animated}>anim</div>
         <div className={clsx(myStyle.red, "active")}>red active</div>
         <div className={clsx(myStyle.red, myStyle.meep)}>red meep</div>
         <div className={myStyle.red}>
