@@ -1,82 +1,43 @@
 import type { Rule } from "eslint";
 
-const OINK_FUNCTIONS = ["oink", "oinkz"];
+const OINK_TAGS = ["oink", "oinkz"];
 
 const rule: Rule.RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow dynamic values in oink() and oinkz() calls",
+      description:
+        "Disallow template expressions in oink`` and oinkz`` tagged templates",
       recommended: true,
     },
     messages: {
-      noDynamicOink:
-        "{{fn}}() must be called with a static string literal or template literal without expressions. Dynamic values cannot be resolved at compile time.",
       noExpressions:
-        "Template literals in {{fn}}() cannot contain expressions. Use a plain string instead.",
-      noArgument: "{{fn}}() must be called with exactly one string argument.",
+        "{{tag}}`` cannot contain template expressions. Only static CSS strings are allowed.",
     },
     schema: [],
   },
 
   create(context) {
     return {
-      CallExpression(node) {
-        // Check if this is a call to `oink` or `oinkz`
+      TaggedTemplateExpression(node) {
+        // Check if this is an oink`` or oinkz`` tagged template
         if (
-          node.callee.type !== "Identifier" ||
-          !OINK_FUNCTIONS.includes(node.callee.name)
+          node.tag.type !== "Identifier" ||
+          !OINK_TAGS.includes(node.tag.name)
         ) {
           return;
         }
 
-        const fn = node.callee.name;
+        const tag = node.tag.name;
 
-        // Must have exactly one argument
-        if (node.arguments.length !== 1) {
+        // Check that the template literal has no expressions
+        if (node.quasi.expressions.length > 0) {
           context.report({
-            node,
-            messageId: "noArgument",
-            data: { fn },
+            node: node.quasi,
+            messageId: "noExpressions",
+            data: { tag },
           });
-          return;
         }
-
-        const arg = node.arguments[0];
-
-        // Check for spread elements
-        if (arg.type === "SpreadElement") {
-          context.report({
-            node: arg,
-            messageId: "noDynamicOink",
-            data: { fn },
-          });
-          return;
-        }
-
-        // Allow string literals
-        if (arg.type === "Literal" && typeof arg.value === "string") {
-          return;
-        }
-
-        // Allow template literals without expressions
-        if (arg.type === "TemplateLiteral") {
-          if (arg.expressions.length > 0) {
-            context.report({
-              node: arg,
-              messageId: "noExpressions",
-              data: { fn },
-            });
-          }
-          return;
-        }
-
-        // Everything else is not allowed
-        context.report({
-          node: arg,
-          messageId: "noDynamicOink",
-          data: { fn },
-        });
       },
     };
   },

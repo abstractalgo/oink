@@ -1,18 +1,18 @@
 import clsx from "clsx";
 import { oink, oinkz } from "oink";
 
-const container = oink(`
+const container = oink`
   max-width: 800px;
   margin: 0 auto;
-`);
+`;
 
-const title = oink(`
+const title = oink`
   font-size: 2.5rem;
   color: #333;
   margin-bottom: 2rem;
-`);
+`;
 
-const card = oink(`
+const card = oink`
   background: white;
   border-radius: 8px;
   padding: 1.5rem;
@@ -24,20 +24,20 @@ const card = oink(`
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   }
-`);
+`;
 
-const cardTitle = oink(`
+const cardTitle = oink`
   font-size: 1.25rem;
   color: grey;
   margin-bottom: 0.5rem;
-`);
+`;
 
-const cardText = oink(`
+const cardText = oink`
   color: #666;
   line-height: 1.6;
-`);
+`;
 
-const button = oink(`
+const button = oink`
   display: inline-block;
   padding: 0.75rem 1.5rem;
   background: #0066cc;
@@ -55,9 +55,9 @@ const button = oink(`
   :active {
     background: #004080;
   }
-`);
+`;
 
-const badge = oink(`
+const badge = oink`
   display: inline-block;
   padding: 0.25rem 0.75rem;
   background: #e8f4fd;
@@ -65,11 +65,11 @@ const badge = oink(`
   border-radius: 999px;
   font-size: 0.875rem;
   font-weight: 500;
-`);
+`;
 
-// Example using oinkz() for CSS-modules-like syntax
+// Example using oinkz`` for CSS-modules-like syntax
 // Class references like .alert.success get their names replaced
-const alertStyles = oinkz(`
+const alertStyles = oinkz`
   .alert {
     padding: 1rem;
     border-radius: 8px;
@@ -102,9 +102,9 @@ const alertStyles = oinkz(`
   .alert.error {
     text-decoration: underline;
   }
-`);
+`;
 
-const myStyle = oinkz(`
+const myStyle = oinkz`
   .red {
     color: red;
   }
@@ -117,7 +117,7 @@ const myStyle = oinkz(`
   .red .sub {
     color: blue;
   }
-`);
+`;
 
 export default function App() {
   return (
@@ -138,7 +138,7 @@ export default function App() {
         <p className={cardText}>
           This card has hover effects! Move your mouse over it to see the
           transform and shadow changes. All styling is written inline using
-          oink() and extracted at build time.
+          oink`` and extracted at build time.
         </p>
       </div>
 
@@ -163,7 +163,7 @@ export default function App() {
       <div className={card}>
         <h2 className={cardTitle}>Alerts (using oinkz)</h2>
         <p className={cardText} style={{ marginBottom: "1rem" }}>
-          CSS-modules-like syntax with oinkz():
+          CSS-modules-like syntax with oinkz``:
         </p>
         <div className={`${alertStyles.alert} ${alertStyles.success}`}>
           Success! Your changes have been saved.

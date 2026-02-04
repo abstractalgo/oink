@@ -24,28 +24,27 @@ export interface TransformResult {
  * Quick check to avoid parsing files that don't use oink
  */
 function mightContainOink(code: string): boolean {
-  return code.includes("oink(") || code.includes("oinkz(");
+  return code.includes("oink\`") || code.includes("oinkz\`");
 }
 
 /**
- * Extract CSS string from an AST node
+ * Extract CSS string from a TemplateLiteral AST node
  */
-function extractCssFromNode(node: any): string | null {
-  if (node.type === "StringLiteral") {
-    return node.value;
+function extractCssFromTemplateLiteral(node: any): string | null {
+  if (node.type !== "TemplateLiteral") {
+    return null;
   }
 
-  if (node.type === "TemplateLiteral") {
-    // Only support template literals without expressions
-    if (node.expressions && node.expressions.length > 0) {
-      return null;
-    }
-    // For oxc-parser, we need to extract from quasis
-    if (node.quasis && node.quasis.length > 0) {
-      return node.quasis
-        .map((q: any) => q.value?.cooked ?? q.value?.raw ?? "")
-        .join("");
-    }
+  // Only support template literals without expressions
+  if (node.expressions && node.expressions.length > 0) {
+    return null;
+  }
+
+  // For oxc-parser, we need to extract from quasis
+  if (node.quasis && node.quasis.length > 0) {
+    return node.quasis
+      .map((q: any) => q.value?.cooked ?? q.value?.raw ?? "")
+      .join("");
   }
 
   return null;
@@ -72,7 +71,7 @@ function walk(node: any, callback: (node: any) => void) {
 }
 
 /**
- * Find all oink() and oinkz() calls in the source code using AST parsing
+ * Find all oink`` and oinkz`` tagged templates in the source code using AST parsing
  */
 export function findAllOinkCalls(
   code: string,
@@ -95,29 +94,23 @@ export function findAllOinkCalls(
     let oinkzIndex = 0;
 
     walk(ast, (node) => {
-      if (node.type !== "CallExpression") return;
+      if (node.type !== "TaggedTemplateExpression") return;
 
-      const callee = node.callee;
-      if (!callee || callee.type !== "Identifier") return;
+      const tag = node.tag;
+      if (!tag || tag.type !== "Identifier") return;
 
-      // Only process oink() and oinkz() calls
-      if (callee.name !== "oink" && callee.name !== "oinkz") return;
+      // Only process oink`` and oinkz`` tagged templates
+      if (tag.name !== "oink" && tag.name !== "oinkz") return;
 
-      const args = node.arguments;
-      if (!args || args.length === 0) return;
-
-      const arg = args[0];
-      if (!arg) return;
-
-      const css = extractCssFromNode(arg);
+      const css = extractCssFromTemplateLiteral(node.quasi);
       if (css === null) {
         console.warn(
-          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`,
+          `[vite-plugin-oink] Template expressions not supported in ${tag.name}\`\` in ${filePath}`,
         );
         return;
       }
 
-      if (callee.name === "oink") {
+      if (tag.name === "oink") {
         const className = generateClassName(filePath, css, oinkIndex, isDev);
         const generatedCSS = transformCSS(css, className);
 
@@ -128,7 +121,7 @@ export function findAllOinkCalls(
         });
 
         oinkIndex++;
-      } else if (callee.name === "oinkz") {
+      } else if (tag.name === "oinkz") {
         const result = parseOinkzStyles(css, (originalName) =>
           generateClassName(
             filePath,
@@ -164,7 +157,7 @@ export function findOinkCalls(
 }
 
 /**
- * Transform the source code by replacing oink() and oinkz() calls
+ * Transform the source code by replacing oink`` and oinkz`` tagged templates
  */
 export function transformCode(
   code: string,
@@ -189,29 +182,23 @@ export function transformCode(
     let hasTransforms = false;
 
     walk(ast, (node) => {
-      if (node.type !== "CallExpression") return;
+      if (node.type !== "TaggedTemplateExpression") return;
 
-      const callee = node.callee;
-      if (!callee || callee.type !== "Identifier") return;
+      const tag = node.tag;
+      if (!tag || tag.type !== "Identifier") return;
 
-      // Only process oink() and oinkz() calls
-      if (callee.name !== "oink" && callee.name !== "oinkz") return;
+      // Only process oink`` and oinkz`` tagged templates
+      if (tag.name !== "oink" && tag.name !== "oinkz") return;
 
-      const args = node.arguments;
-      if (!args || args.length === 0) return;
-
-      const arg = args[0];
-      if (!arg) return;
-
-      const css = extractCssFromNode(arg);
+      const css = extractCssFromTemplateLiteral(node.quasi);
       if (css === null) {
         console.warn(
-          `[vite-plugin-oink] Unsupported argument type in ${callee.name}() call in ${filePath}`,
+          `[vite-plugin-oink] Template expressions not supported in ${tag.name}\`\` in ${filePath}`,
         );
         return;
       }
 
-      if (callee.name === "oink") {
+      if (tag.name === "oink") {
         const className = generateClassName(filePath, css, oinkIndex, isDev);
         const generatedCSS = transformCSS(css, className);
 
@@ -221,14 +208,14 @@ export function transformCode(
           generatedCSS,
         });
 
-        // Replace the oink() call with the class name string
+        // Replace the oink`` tagged template with the class name string
         if (node.start !== undefined && node.end !== undefined) {
           s.overwrite(node.start, node.end, JSON.stringify(className));
           hasTransforms = true;
         }
 
         oinkIndex++;
-      } else if (callee.name === "oinkz") {
+      } else if (tag.name === "oinkz") {
         const result = parseOinkzStyles(css, (originalName) =>
           generateClassName(
             filePath,
@@ -244,7 +231,7 @@ export function transformCode(
           generatedCSS: result.css,
         });
 
-        // Replace the oinkz() call with an object literal
+        // Replace the oinkz`` tagged template with an object literal
         if (node.start !== undefined && node.end !== undefined) {
           const objectLiteral = generateObjectLiteral(result.classes);
           s.overwrite(node.start, node.end, objectLiteral);
