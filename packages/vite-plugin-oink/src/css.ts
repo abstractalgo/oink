@@ -1,5 +1,6 @@
 import postcss from 'postcss';
 import nested from 'postcss-nested';
+import selectorParser from 'postcss-selector-parser';
 
 /**
  * Preprocess CSS to convert bare pseudo-selectors to parent-attached form.
@@ -50,61 +51,90 @@ export function transformCSS(css: string, className: string): string {
 export interface Oink2ClassInfo {
   originalName: string;
   generatedName: string;
+}
+
+export interface Oink2Result {
+  classes: Oink2ClassInfo[];
   css: string;
 }
 
 /**
- * Parse oink2() stylesheet and extract class information
+ * Parse oink2() stylesheet and extract class information.
+ * Similar to CSS modules:
+ * - Only top-level class selectors are exported
+ * - All class references throughout the CSS are replaced with generated names
  *
  * Input:
  *   .container { max-width: 800px; }
- *   .title { font-size: 2rem; :hover { color: blue; } }
+ *   .title { font-size: 2rem; }
+ *   .container .title { color: blue; }
  *
- * Returns class info for each selector with generated names and CSS
+ * Output:
+ *   - classes: [{ originalName: 'container', generatedName: 'o_abc' }, { originalName: 'title', generatedName: 'o_def' }]
+ *   - css: .o_abc { max-width: 800px; } .o_def { font-size: 2rem; } .o_abc .o_def { color: blue; }
  */
 export function parseOink2Styles(
   styles: string,
   generateClassName: (originalName: string) => string
-): Oink2ClassInfo[] {
-  const classes: Oink2ClassInfo[] = [];
+): Oink2Result {
+  const classMap = new Map<string, string>();
+  const exportedClasses: Oink2ClassInfo[] = [];
 
-  // Parse with postcss to properly handle nested structures
+  // Parse with postcss
   const root = postcss.parse(styles);
 
+  // First pass: collect all top-level class names and generate mappings
   root.walkRules((rule) => {
-    // Only process top-level class selectors
+    // Only process top-level rules for export
     if (rule.parent?.type !== 'root') return;
 
-    // Extract class name from selector (e.g., ".container" -> "container")
+    // Extract class name from simple class selector (e.g., ".container")
     const match = rule.selector.match(/^\.([a-zA-Z_][a-zA-Z0-9_-]*)$/);
-    if (!match) return;
-
-    const originalName = match[1];
-    const generatedName = generateClassName(originalName);
-
-    // Clone the rule and change the selector to the generated name
-    const clonedRule = rule.clone();
-    clonedRule.selector = `.${generatedName}`;
-
-    // Preprocess pseudo-selectors within the rule
-    clonedRule.walkRules((nestedRule) => {
-      if (nestedRule.selector.match(/^:[:a-zA-Z-]/)) {
-        nestedRule.selector = `&${nestedRule.selector}`;
+    if (match) {
+      const originalName = match[1];
+      if (!classMap.has(originalName)) {
+        const generatedName = generateClassName(originalName);
+        classMap.set(originalName, generatedName);
+        exportedClasses.push({ originalName, generatedName });
       }
-    });
+    }
+  });
 
-    // Process with postcss-nested to expand nesting
-    const tempRoot = postcss.root().append(clonedRule);
-    const result = postcss([nested]).process(tempRoot, { from: undefined });
+  // Second pass: replace all class references in all selectors
+  root.walkRules((rule) => {
+    rule.selector = replaceClassReferences(rule.selector, classMap);
 
-    classes.push({
-      originalName,
-      generatedName,
-      css: result.css,
+    // Handle pseudo-selectors that need & prefix
+    if (rule.selector.match(/^:[:a-zA-Z-]/)) {
+      rule.selector = `&${rule.selector}`;
+    }
+  });
+
+  // Process with postcss-nested to expand nesting
+  const result = postcss([nested]).process(root, { from: undefined });
+
+  return {
+    classes: exportedClasses,
+    css: result.css,
+  };
+}
+
+/**
+ * Replace class references in a selector with their generated names
+ * Uses postcss-selector-parser for robust parsing (same as CSS modules)
+ * e.g., ".container .title" -> ".o_abc123 .o_def456"
+ */
+function replaceClassReferences(selector: string, classMap: Map<string, string>): string {
+  const processor = selectorParser((selectors) => {
+    selectors.walkClasses((classNode) => {
+      const generated = classMap.get(classNode.value);
+      if (generated) {
+        classNode.value = generated;
+      }
     });
   });
 
-  return classes;
+  return processor.processSync(selector);
 }
 
 /**

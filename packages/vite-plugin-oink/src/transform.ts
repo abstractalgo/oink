@@ -1,7 +1,7 @@
 import { parseSync } from 'oxc-parser';
 import MagicString from 'magic-string';
 import { generateClassName } from './utils.js';
-import { transformCSS, parseOink2Styles, type Oink2ClassInfo } from './css.js';
+import { transformCSS, parseOink2Styles, type Oink2ClassInfo, type Oink2Result } from './css.js';
 
 export interface OinkCall {
   className: string;
@@ -124,15 +124,13 @@ export function findAllOinkCalls(
 
         oinkIndex++;
       } else if (callee.name === 'oink2') {
-        const classes = parseOink2Styles(css, (originalName) =>
+        const result = parseOink2Styles(css, (originalName) =>
           generateClassName(filePath, css + originalName, oink2Index, isDev)
         );
 
-        const generatedCSS = classes.map((c) => c.css).join('\n\n');
-
         oink2Calls.push({
-          classes,
-          generatedCSS,
+          classes: result.classes,
+          generatedCSS: result.css,
         });
 
         oink2Index++;
@@ -217,20 +215,18 @@ export function transformCode(
 
         oinkIndex++;
       } else if (callee.name === 'oink2') {
-        const classes = parseOink2Styles(css, (originalName) =>
+        const result = parseOink2Styles(css, (originalName) =>
           generateClassName(filePath, css + originalName, oink2Index, isDev)
         );
 
-        const generatedCSS = classes.map((c) => c.css).join('\n\n');
-
         oink2Calls.push({
-          classes,
-          generatedCSS,
+          classes: result.classes,
+          generatedCSS: result.css,
         });
 
         // Replace the oink2() call with an object literal
         if (node.start !== undefined && node.end !== undefined) {
-          const objectLiteral = generateObjectLiteral(classes);
+          const objectLiteral = generateObjectLiteral(result.classes);
           s.overwrite(node.start, node.end, objectLiteral);
           hasTransforms = true;
         }

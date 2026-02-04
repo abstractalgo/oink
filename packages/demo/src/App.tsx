@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { oink, oink2 } from "oink";
 
 const container = oink(`
@@ -67,6 +68,7 @@ const badge = oink(`
 `);
 
 // Example using oink2() for CSS-modules-like syntax
+// Class references like .alert.success get their names replaced
 const alertStyles = oink2(`
   .alert {
     padding: 1rem;
@@ -91,11 +93,44 @@ const alertStyles = oink2(`
     color: #721c24;
     border: 1px solid #f5c6cb;
   }
+
+  /* Compound selector - both classes get replaced with generated names */
+  .alert.success {
+    font-weight: bold;
+  }
+
+  .alert.error {
+    text-decoration: underline;
+  }
+`);
+
+const myStyle = oink2(`
+  .red {
+    color: red;
+  }
+  .meep {
+    font-weight: 900;
+  }
+  .red.active {
+    border: 1px solid red;
+  }
+  .red .sub {
+    color: blue;
+  }
 `);
 
 export default function App() {
   return (
     <div className={container}>
+      <div>
+        <div className={myStyle.red}>red</div>
+        <div className={clsx(myStyle.red, "active")}>red active</div>
+        <div className={clsx(myStyle.red, myStyle.meep)}>red meep</div>
+        <div className={myStyle.red}>
+          red
+          <div className="sub">sub should be blue</div>
+        </div>
+      </div>
       <h1 className={title}>Oink Demo</h1>
 
       <div className={card}>
